@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clinic Manager</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f6f8fa;--card:#fff;--text:#1b2733;--muted:#66788a;--line:#dde4ea;--accent:#0f7b6c;--accent-t:#fff;--danger:#c0392b}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#12181e;--card:#1b242c;--text:#e6edf3;--muted:#8fa3b5;--line:#2c3945;--accent:#2fb59f;--accent-t:#06201b;--danger:#ff7b6b}}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.hide{display:none!important}
+header{padding:14px 20px 0;max-width:1000px;margin:auto}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+h1{margin:0;font-size:20px}
+nav{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+nav button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;color:var(--muted);font:inherit;cursor:pointer}
+nav button.on{color:var(--accent);border-color:var(--accent);font-weight:600}
+main{max-width:1000px;margin:auto;padding:16px 20px 40px}
+.bar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+input,select,textarea{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;box-sizing:border-box}
+.bar input,.bar select{flex:1;min-width:140px;width:auto}
+button.p,button.s{font:inherit;border-radius:8px;padding:8px 14px;cursor:pointer;border:1px solid var(--accent)}
+button.p{background:var(--accent);color:var(--accent-t)}
+button.s{background:none;color:var(--accent)}
+button.d{color:var(--danger);border-color:var(--danger)}
+.sm{padding:3px 9px!important;font-size:13px!important;margin-right:4px}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:560px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.card b{display:block;font-size:26px;color:var(--accent)}
+.card span{color:var(--muted);font-size:13px}
+.tag{padding:2px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line)}
+.Scheduled{color:var(--accent)}.Completed{color:var(--muted)}.Cancelled{color:var(--danger)}
+.empty{padding:24px;text-align:center;color:var(--muted)}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);width:min(440px,92vw);padding:18px}
+dialog::backdrop{background:#0006}
+label{display:block;margin:10px 0 3px;font-size:13px;color:var(--muted)}
+.act{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+h2{font-size:16px;margin:18px 0 8px}
+.err{color:var(--danger);min-height:1.2em}
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+#login .box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:26px;width:min(360px,100%)}
+#login h1{text-align:center;margin-bottom:6px}
+#login p{text-align:center;color:var(--muted);margin:0 0 10px}
+</style>
+</head>
+<body>
+<div id="login" class="hide"><form class="box" onsubmit="doLogin(event)">
+<h1>🩺 Clinic Manager</h1><p>Sign in to continue</p>
+<label>Username</label><input id="lu" autocomplete="username" required>
+<label>Password</label><input id="lp" type="password" autocomplete="current-password" required>
+<div class="err" id="lerr"></div>
+<button class="p" style="width:100%;margin-top:8px">Sign in</button>
+</form></div>
+<div id="app" class="hide">
+<header><div class="top"><h1>🩺 Clinic Manager</h1>
+<div><span id="who" style="color:var(--muted)"></span>
+<button class="s sm" onclick="pwDlg()">Password</button><button class="s sm" onclick="logout()">Log out</button></div></div>
+<nav id="nav"></nav></header>
+<main id="main"></main>
+</div>
+<dialog id="dlg"><div id="dbody"></div></dialog>
+<script>
+var tab='dashboard',q='',filt='',me=null,db={doctors:[],patients:[],visits:[],users:[]};
+var $=function(i){return document.getElementById(i)};
+function esc(v){return String(v==null?'':v).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+async function api(m,p,b){
+ var r=await fetch('/api/'+p,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
+ var d=await r.json().catch(function(){return{}});
+ if(r.status===401&&p!=='login'){showLogin();throw new Error('Session expired')}
+ if(!r.ok)throw new Error(d.error||'Error');return d;
+}
+function showLogin(){me=null;$('app').classList.add('hide');$('login').classList.remove('hide');$('lp').value=''}
+async function start(u){
+ me=u;$('login').classList.add('hide');$('app').classList.remove('hide');
+ $('who').textContent=u.username+' ('+u.role+')';tab='dashboard';await load();render();
+}
+async function load(){
+ var ks=['doctors','patients','visits'];if(me.role==='admin')ks.push('users');
+ var r=await Promise.all(ks.map(function(k){return api('GET',k)}));ks.forEach(function(k,i){db[k]=r[i]});
+}
+async function doLogin(e){e.preventDefault();$('lerr').textContent='';
+ try{await start(await api('POST','login',{username:$('lu').value,password:$('lp').value}))}catch(x){$('lerr').textContent=x.message}}
+async function logout(){try{await api('POST','logout')}catch(e){}showLogin()}
+(async function(){try{await start(await api('GET','me'))}catch(e){showLogin()}})();
+
+function nm(list,id){var x=db[list].find(function(i){return i.id==id});return x?x.name:'?'}
+var STATUS=['Scheduled','Completed','Cancelled'];
+var E={
+doctors:{t:'Doctor',f:[['name','Name','text'],['specialty','Specialty','text'],['phone','Phone','tel'],['days','Working days','text'],['fee','Visit fee','number']],c:['name','specialty','phone','days','fee']},
+patients:{t:'Patient',f:[['name','Full name','text'],['age','Age','number'],['gender','Gender','select',['','Female','Male','Other']],['phone','Phone','tel'],['notes','Medical notes','area']],c:['name','age','gender','phone','notes']},
+visits:{t:'Visit',f:[['patient_id','Patient','ref','patients'],['doctor_id','Doctor','ref','doctors'],['date','Date','date'],['time','Time','time'],['reason','Reason','text'],['status','Status','select',STATUS],['notes','Visit notes / diagnosis','area']],c:['date','time','patient_id','doctor_id','reason','status']},
+users:{t:'User',f:[['username','Username','text'],['password','Password (min 8)','password'],['role','Role','select',['staff','admin']]],c:['username','role']}
+};
+function label(k,c){return E[k].f.find(function(x){return x[0]===c})[1]}
+function cell(c,v){
+ if(c==='patient_id')return esc(nm('patients',v));
+ if(c==='doctor_id')return esc(nm('doctors',v));
+ if(c==='status')return '<span class="tag '+esc(v)+'">'+esc(v)+'</span>';
+ return esc(v);
+}
+function nav(){
+ var t=[['dashboard','Dashboard'],['visits','Visits'],['patients','Patients'],['doctors','Doctors']];
+ if(me.role==='admin')t.push(['users','Users']);
+ $('nav').innerHTML=t.map(function(x){return '<button class="'+(tab===x[0]?'on':'')+'" onclick="go(\''+x[0]+'\')">'+x[1]+'</button>'}).join('');
+}
+function go(t){tab=t;q='';filt='';render()}
+function render(){nav();tab==='dashboard'?dash():list(tab)}
+function visitTable(rows){
+ if(!rows.length)return '<div class="wrap"><div class="empty">No visits.</div></div>';
+ return '<div class="wrap"><table><tr><th>Time</th><th>Patient</th><th>Doctor</th><th>Reason</th><th>Status</th></tr>'+rows.map(function(v){return '<tr><td>'+esc(v.time)+'</td><td>'+esc(nm('patients',v.patient_id))+'</td><td>'+esc(nm('doctors',v.doctor_id))+'</td><td>'+esc(v.reason)+'</td><td>'+cell('status',v.status)+'</td></tr>'}).join('')+'</table></div>';
+}
+function dash(){
+ var td=today(),tv=db.visits.filter(function(v){return v.date===td}).sort(function(a,b){return a.time<b.time?-1:1});
+ var rev=db.visits.filter(function(v){return v.status==='Completed'}).reduce(function(s,v){var d=db.doctors.find(function(x){return x.id===v.doctor_id});return s+(d?+d.fee||0:0)},0);
+ var up=db.visits.filter(function(v){return v.status==='Scheduled'&&v.date>=td}).length;
+ $('main').innerHTML='<div class="cards"><div class="card"><b>'+db.doctors.length+'</b><span>Doctors</span></div><div class="card"><b>'+db.patients.length+'</b><span>Patients</span></div><div class="card"><b>'+tv.length+'</b><span>Visits today</span></div><div class="card"><b>'+up+'</b><span>Upcoming visits</span></div><div class="card"><b>'+rev+'</b><span>Revenue (completed)</span></div></div><h2>Today’s visits ('+td+')</h2>'+visitTable(tv);
+}
+function list(k){
+ var cfg=E[k],rows=db[k].slice();
+ if(k==='visits')rows.sort(function(a,b){return (b.date+b.time)<(a.date+a.time)?-1:1});
+ if(q){var s=q.toLowerCase();rows=rows.filter(function(r){return cfg.c.some(function(c){return String(cell(c,r[c])).toLowerCase().indexOf(s)>-1})})}
+ if(k==='visits'&&filt)rows=rows.filter(function(r){return r.status===filt});
+ var h='<div class="bar"><input id="q" placeholder="Search…" value="'+esc(q)+'" oninput="q=this.value;list(\''+k+'\');var e=$(\'q\');e.focus();e.setSelectionRange(q.length,q.length)">';
+ if(k==='visits')h+='<select onchange="filt=this.value;list(\'visits\')"><option value="">All statuses</option>'+STATUS.map(function(s){return '<option'+(filt===s?' selected':'')+'>'+s+'</option>'}).join('')+'</select>';
+ h+='<button class="p" onclick="edit(\''+k+'\')">+ Add '+cfg.t.toLowerCase()+'</button></div>';
+ if(!rows.length)h+='<div class="wrap"><div class="empty">Nothing here yet.</div></div>';
+ else h+='<div class="wrap"><table><tr>'+cfg.c.map(function(c){return '<th>'+esc(label(k,c))+'</th>'}).join('')+'<th></th></tr>'+rows.map(function(r){
+  return '<tr>'+cfg.c.map(function(c){return '<td>'+cell(c,r[c])+'</td>'}).join('')+'<td style="white-space:nowrap">'+(k!=='users'?'<button class="s sm" onclick="edit(\''+k+'\','+r.id+')">Edit</button>':'')+(me.role==='admin'?'<button class="s sm d" onclick="del(\''+k+'\','+r.id+')">Delete</button>':'')+'</td></tr>'}).join('')+'</table></div>';
+ $('main').innerHTML=h;
+}
+function modal(h){$('dbody').innerHTML=h;if(!$('dlg').open)$('dlg').showModal()}
+function edit(k,id){
+ var cfg=E[k],r=id?db[k].find(function(x){return x.id===id}):{};
+ if(k==='visits'&&(!db.doctors.length||!db.patients.length)){modal('<p>Add at least one doctor and one patient first.</p><div class="act"><button class="p" onclick="$(\'dlg\').close()">OK</button></div>');return}
+ if(!id&&k==='visits')r={date:today(),status:'Scheduled'};
+ var h='<h2 style="margin-top:0">'+(id?'Edit ':'Add ')+cfg.t.toLowerCase()+'</h2><div class="err" id="err"></div>';
+ cfg.f.forEach(function(f){
+  var v=r[f[0]]==null?'':r[f[0]],n=f[0];h+='<label>'+f[1]+'</label>';
+  if(f[2]==='select')h+='<select id="f_'+n+'">'+f[3].map(function(o){return '<option'+(v===o?' selected':'')+'>'+o+'</option>'}).join('')+'</select>';
+  else if(f[2]==='ref')h+='<select id="f_'+n+'">'+db[f[3]].map(function(o){return '<option value="'+o.id+'"'+(v===o.id?' selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select>';
+  else if(f[2]==='area')h+='<textarea id="f_'+n+'" rows="3">'+esc(v)+'</textarea>';
+  else h+='<input id="f_'+n+'" type="'+f[2]+'" value="'+esc(v)+'" autocomplete="off">';
+ });
+ modal(h+'<div class="act"><button class="s" onclick="$(\'dlg\').close()">Cancel</button><button class="p" onclick="commit(\''+k+'\','+(id||0)+')">Save</button></div>');
+}
+async function commit(k,id){
+ var o={};E[k].f.forEach(function(f){var v=$('f_'+f[0]).value.trim();o[f[0]]=f[2]==='number'&&v!==''?Number(v):f[2]==='ref'?Number(v):v});
+ try{
+  if(k==='users')await api('POST','users',o);else await api(id?'PUT':'POST',k+(id?'/'+id:''),o);
+  $('dlg').close();await load();render();
+ }catch(e){$('err').textContent=e.message}
+}
+function del(k,id){modal('<p>Delete this '+E[k].t.toLowerCase()+'?</p><div class="err" id="err"></div><div class="act"><button class="s" onclick="$(\'dlg\').close()">Cancel</button><button class="p" onclick="reallyDel(\''+k+'\','+id+')">Delete</button></div>')}
+async function reallyDel(k,id){try{await api('DELETE',k+'/'+id);$('dlg').close();await load();render()}catch(e){$('err').textContent=e.message}}
+function pwDlg(){modal('<h2 style="margin-top:0">Change password</h2><div class="err" id="err"></div><label>Current password</label><input id="po" type="password"><label>New password (min 8)</label><input id="pn" type="password"><div class="act"><button class="s" onclick="$(\'dlg\').close()">Cancel</button><button class="p" onclick="pwSave()">Save</button></div>')}
+async function pwSave(){try{await api('POST','password',{old:$('po').value,new:$('pn').value});$('dlg').close()}catch(e){$('err').textContent=e.message}}
+</script>
+</body>
+</html>
